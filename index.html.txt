@@ -1,0 +1,703 @@
+html
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>梦幻粉色电影级光晕圣诞树 - Three.js & MediaPipe</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            user-select: none;
+        }
+        body {
+            overflow: hidden;
+            /* 电影级深紫粉暗调渐变背景，衬托泛光效果 */
+            background: radial-gradient(circle at 50% 45%, #230c1d 0%, #0d040b 65%, #050104 100%);
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            color: #fff0f6;
+        }
+        #canvas-container {
+            width: 100vw;
+            height: 100vh;
+            position: absolute;
+            top: 0;
+            left: 0;
+            z-index: 1;
+        }
+        /* 电影感上下遮幅黑边 (Letterbox) */
+        .cinematic-bar {
+            position: fixed;
+            left: 0;
+            width: 100%;
+            height: 28px;
+            background: rgba(5, 1, 4, 0.85);
+            z-index: 5;
+            pointer-events: none;
+            border-bottom: 1px solid rgba(255, 182, 193, 0.12);
+        }
+        .cinematic-bar.bottom {
+            top: auto;
+            bottom: 0;
+            border-bottom: none;
+            border-top: 1px solid rgba(255, 182, 193, 0.12);
+        }
+        /* 磨砂玻璃玫瑰金 UI 面板 */
+        #ui-panel {
+            position: absolute;
+            top: 44px;
+            left: 24px;
+            z-index: 10;
+            background: rgba(36, 12, 28, 0.55);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid rgba(255, 158, 199, 0.25);
+            border-radius: 16px;
+            padding: 20px;
+            width: 325px;
+            box-shadow: 0 12px 40px rgba(255, 64, 129, 0.18);
+        }
+        h1 {
+            font-size: 18px;
+            font-weight: 600;
+            margin-bottom: 12px;
+            background: linear-gradient(90deg, #ff9ebb, #ffe5ec, #ffd166);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            letter-spacing: 0.5px;
+        }
+        .status-badge {
+            display: inline-block;
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-size: 12px;
+            background: rgba(255, 117, 160, 0.18);
+            border: 1px solid rgba(255, 158, 199, 0.3);
+            margin-bottom: 15px;
+            color: #ffccd5;
+        }
+        .guide-list {
+            list-style: none;
+            font-size: 13px;
+            line-height: 1.85;
+            color: #f8bbd0;
+            margin-bottom: 16px;
+        }
+        .guide-list b {
+            color: #ffe5ec;
+            text-shadow: 0 0 8px rgba(255, 105, 180, 0.6);
+        }
+        .btn-group {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+        button, .upload-label {
+            flex: 1;
+            padding: 9px 12px;
+            border-radius: 8px;
+            background: rgba(255, 117, 160, 0.15);
+            color: #fff0f6;
+            font-size: 13px;
+            cursor: pointer;
+            text-align: center;
+            transition: all 0.25s;
+            border: 1px solid rgba(255, 158, 199, 0.28);
+        }
+        button:hover, .upload-label:hover {
+            background: rgba(255, 117, 160, 0.38);
+            border-color: #ff8fa3;
+            box-shadow: 0 0 15px rgba(255, 117, 160, 0.4);
+        }
+        #photo-upload {
+            display: none;
+        }
+        /* 摄像头小窗 */
+        #camera-wrapper {
+            position: absolute;
+            bottom: 44px;
+            right: 24px;
+            width: 200px;
+            height: 150px;
+            z-index: 10;
+            border-radius: 12px;
+            overflow: hidden;
+            border: 1.5px solid rgba(255, 158, 199, 0.5);
+            background: #14050e;
+            box-shadow: 0 8px 25px rgba(255, 64, 129, 0.25);
+        }
+        #input-video {
+            display: none;
+        }
+        #output-canvas {
+            width: 100%;
+            height: 100%;
+            transform: scaleX(-1);
+        }
+        #loading-overlay {
+            position: fixed;
+            inset: 0;
+            background: #0d040b;
+            z-index: 100;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            transition: opacity 0.6s;
+        }
+        .spinner {
+            width: 44px;
+            height: 44px;
+            border: 3px solid rgba(255, 158, 199, 0.2);
+            border-top-color: #ff75a0;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin-bottom: 16px;
+            box-shadow: 0 0 20px rgba(255, 117, 160, 0.4);
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+    </style>
+
+    <!-- Three.js 核心与后期处理组件 (Bloom 泛光) -->
+    <script src="https://cloudflare.com"></script>
+    <script src="https://jsdelivr.net"></script>
+    <script src="https://jsdelivr.net"></script>
+    <script src="https://jsdelivr.net"></script>
+    <script src="https://jsdelivr.net"></script>
+    <script src="https://jsdelivr.net"></script>
+    <script src="https://jsdelivr.net"></script>
+    <script src="https://jsdelivr.net"></script>
+
+    <!-- MediaPipe Hands -->
+    <script src="https://jsdelivr.net" crossorigin="anonymous"></script>
+    <script src="https://jsdelivr.net" crossorigin="anonymous"></script>
+    <script src="https://jsdelivr.net" crossorigin="anonymous"></script>
+</head>
+<body>
+
+    <div class="cinematic-bar"></div>
+    <div class="cinematic-bar bottom"></div>
+
+    <div id="loading-overlay">
+        <div class="spinner"></div>
+        <div id="loading-text">正在渲染粉色电影级光影与手势引擎...</div>
+    </div>
+
+    <div id="canvas-container"></div>
+
+    <div id="ui-panel">
+        <h1>🌸 幻粉星辉 · 电影级粒子圣诞树</h1>
+        <div class="status-badge" id="gesture-status">状态：等待指令</div>
+        
+        <ul class="guide-list">
+            <li>✊ <b>握拳 / 按 [1] 键</b>：聚合成粉晶圣诞树</li>
+            <li>🖐️ <b>张开手掌 / 按 [2] 键</b>：散开为樱花星云</li>
+            <li>👌 <b>捏合手指 / 按 [Space]</b>：聚焦查看回忆照片</li>
+            <li>👋 <b>移动手掌 / 鼠标拖拽</b>：360° 电影运镜</li>
+            <li>✨ <b>按 [B] 键</b>：切换高/低光晕强度</li>
+        </ul>
+
+        <div class="btn-group">
+            <label for="photo-upload" class="upload-label">📷 导入照片云</label>
+            <input type="file" id="photo-upload" multiple accept="image/*">
+            <button id="toggle-cam-btn">关闭摄像头</button>
+        </div>
+    </div>
+
+    <div id="camera-wrapper">
+        <video id="input-video" playsinline></video>
+        <canvas id="output-canvas" width="200" height="150"></canvas>
+    </div>
+
+<script>
+/**
+ * 1. 全局状态与配置
+ */
+const CONFIG = {
+    particleCount: 4500,
+    snowCount: 600,
+    treeHeight: 28,
+    treeRadius: 11.5,
+    photoCount: 24,
+    morphSpeed: 0.055
+};
+
+const STATE = {
+    mode: 'TREE', // 'TREE' | 'NEBULA' | 'PHOTO'
+    targetRotationY: 0,
+    targetRotationX: 0,
+    autoRotate: true,
+    focusedPhotoIndex: -1,
+    cameraEnabled: true,
+    highBloom: true
+};
+
+/**
+ * 2. 初始化 Three.js 场景与电影级后期泛光 (UnrealBloomPass)
+ */
+const container = document.getElementById('canvas-container');
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x14050e, 0.014);
+
+const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 1000);
+camera.position.set(0, 3, 40);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping; // 电影级 ACES 色调映射
+renderer.toneMappingExposure = 1.15;
+container.appendChild(renderer.domElement);
+
+// 后期处理合成器
+const renderScene = new THREE.RenderPass(scene, camera);
+const bloomPass = new THREE.UnrealBloomPass(
+    new THREE.Vector2(window.innerWidth, window.innerHeight),
+    1.45,  // strength: 电影级强泛光
+    0.75,  // radius: 柔和光晕扩散半径
+    0.22   // threshold: 亮度阈值
+);
+
+const composer = new THREE.EffectComposer(renderer);
+composer.addPass(renderScene);
+composer.addPass(bloomPass);
+
+const controls = new THREE.OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.05;
+controls.maxDistance = 85;
+controls.minDistance = 8;
+
+const treeGroup = new THREE.Group();
+scene.add(treeGroup);
+
+/**
+ * 3. 创建多层柔光光晕纹理与粉色系粒子系统
+ */
+function createCinematicBokehTexture() {
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+    const gradient = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+    gradient.addColorStop(0.0, 'rgba(255, 255, 255, 1.0)');
+    gradient.addColorStop(0.18, 'rgba(255, 210, 230, 0.9)');
+    gradient.addColorStop(0.45, 'rgba(255, 105, 165, 0.35)');
+    gradient.addColorStop(0.75, 'rgba(220, 50, 120, 0.08)');
+    gradient.addColorStop(1.0, 'rgba(0, 0, 0, 0.0)');
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, 128, 128);
+    return new THREE.CanvasTexture(canvas);
+}
+
+const bokehTexture = createCinematicBokehTexture();
+
+const particleGeo = new THREE.BufferGeometry();
+const currentPositions = new Float32Array(CONFIG.particleCount * 3);
+const treePositions = new Float32Array(CONFIG.particleCount * 3);
+const nebulaPositions = new Float32Array(CONFIG.particleCount * 3);
+const colors = new Float32Array(CONFIG.particleCount * 3);
+// 梦幻粉色电影色板
+const pinkPalette = [
+new THREE.Color(0xff5d8f), // 霓虹樱花粉
+new THREE.Color(0xff8fa3), // 柔雾蔷薇粉
+new THREE.Color(0xffccd5), // 浅樱花白粉
+new THREE.Color(0xffb703), // 暖香槟金（高光点缀）
+new THREE.Color(0xf72585), // 魅影洋红（深层层次）
+new THREE.Color(0xffffff)  // 纯净星光白（触发强Bloom）
+];
+for (let i = 0; i < CONFIG.particleCount; i++) {
+const i3 = i * 3;
+const ratio = i / CONFIG.particleCount;
+const y = ratio * CONFIG.treeHeight - CONFIG.treeHeight / 2;
+// 形态 A：双螺旋丝带 + 蓬松树冠
+const maxR = (1 - ratio) * CONFIG.treeRadius;
+const isRibbon = i % 5 === 0; // 20% 粒子构成高亮外环光带
+const r = isRibbon ? maxR * 1.05 : maxR * Math.pow(Math.random(), 0.48);
+const theta = ratio * Math.PI * 26 + (isRibbon ? 0 : Math.random() * 0.7);
+treePositions[i3] = Math.cos(theta) * r;
+treePositions[i3 + 1] = y;
+treePositions[i3 + 2] = Math.sin(theta) * r;
+// 形态 B：浪漫星云漩涡
+const u = Math.random();
+const v = Math.random();
+const phi = Math.acos(2 * v - 1);
+const lambda = 2 * Math.PI * u;
+const nebulaR = 12 + Math.random() * 26;
+nebulaPositions[i3] = nebulaR * Math.sin(phi) * Math.cos(lambda);
+nebulaPositions[i3 + 1] = nebulaR * Math.sin(phi) * Math.sin(lambda) * 0.75;
+nebulaPositions[i3 + 2] = nebulaR * Math.cos(phi);
+currentPositions[i3] = treePositions[i3];
+currentPositions[i3 + 1] = treePositions[i3 + 1];
+currentPositions[i3 + 2] = treePositions[i3 + 2];
+// 颜色权重分配
+let color;
+const rand = Math.random();
+if (isRibbon) color = pinkPalette[5]; // 光带使用高亮度星光白激发强烈光晕
+else if (rand < 0.35) color = pinkPalette[0];
+else if (rand < 0.65) color = pinkPalette[1];
+else if (rand < 0.82) color = pinkPalette[2];
+else if (rand < 0.92) color = pinkPalette[3];
+else color = pinkPalette[4];
+colors[i3] = color.r;
+colors[i3 + 1] = color.g;
+colors[i3 + 2] = color.b;
+}
+particleGeo.setAttribute('position', new THREE.BufferAttribute(currentPositions, 3));
+particleGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+const particleMat = new THREE.PointsMaterial({
+size: 0.75,
+map: bokehTexture,
+vertexColors: true,
+transparent: true,
+opacity: 0.92,
+blending: THREE.AdditiveBlending,
+depthWrite: false
+});
+const particleSystem = new THREE.Points(particleGeo, particleMat);
+treeGroup.add(particleSystem);
+/**
+• 
+	4. 树顶超级光晕水晶星 + 体积光环
+*/
+const starGroup = new THREE.Group();
+starGroup.position.set(0, CONFIG.treeHeight / 2 + 1.4, 0);
+// 核心高亮八面体（触发强烈电影泛光）
+const starCore = new THREE.Mesh(
+new THREE.OctahedronGeometry(1.3, 0),
+new THREE.MeshBasicMaterial({ color: 0xffffff })
+);
+starGroup.add(starCore);
+// 外围玫瑰金光环
+const haloRing = new THREE.Mesh(
+new THREE.RingGeometry(1.8, 2.05, 64),
+new THREE.MeshBasicMaterial({ color: 0xff8fa3, side: THREE.DoubleSide, transparent: true, opacity: 0.8 })
+);
+starGroup.add(haloRing);
+// 中心体积光晕精灵 (Lens Flare 效果)
+const flareSprite = new THREE.Sprite(
+new THREE.SpriteMaterial({
+map: bokehTexture,
+color: 0xff75a0,
+transparent: true,
+blending: THREE.AdditiveBlending,
+opacity: 0.95
+})
+);
+flareSprite.scale.set(14, 14, 1);
+starGroup.add(flareSprite);
+treeGroup.add(starGroup);
+/**
+• 
+	5. 背景电影散景雪花 / 樱花光点 (Ambient Bokeh Dust)
+*/
+const snowGeo = new THREE.BufferGeometry();
+const snowPos = new Float32Array(CONFIG.snowCount * 3);
+for (let i = 0; i < CONFIG.snowCount * 3; i += 3) {
+snowPos[i] = (Math.random() - 0.5) * 90;
+snowPos[i + 1] = (Math.random() - 0.5) * 60;
+snowPos[i + 2] = (Math.random() - 0.5) * 90;
+}
+snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPos, 3));
+const snowMat = new THREE.PointsMaterial({
+size: 0.9,
+map: bokehTexture,
+color: 0xffb3c6,
+transparent: true,
+opacity: 0.45,
+blending: THREE.AdditiveBlending,
+depthWrite: false
+});
+const snowSystem = new THREE.Points(snowGeo, snowMat);
+scene.add(snowSystem);
+/**
+• 
+	6. 玫瑰金质感照片云系统
+*/
+const photoMeshes = [];
+const photoGroup = new THREE.Group();
+treeGroup.add(photoGroup);
+function createPinkPolaroidTexture(index) {
+const canvas = document.createElement('canvas');
+canvas.width = 256;
+canvas.height = 320;
+const ctx = canvas.getContext('2d');
+// 淡樱花粉拍立得相纸（降低纯白亮度，避免在 Bloom 下过曝）
+ctx.fillStyle = '#ffe5ec';
+ctx.fillRect(0, 0, 256, 320);
+// 内部渐变画布
+const grad = ctx.createLinearGradient(16, 16, 240, 240);
+grad.addColorStop(0, index % 2 === 0 ? '#800f2f' : '#590d22');
+grad.addColorStop(1, '#c9184a');
+ctx.fillStyle = grad;
+ctx.fillRect(16, 16, 224, 230);
+// 装饰元素
+const emojis = ['🌸', '💖', '✨', '🎀', '🥂', '🎄'];
+ctx.font = '60px sans-serif';
+ctx.textAlign = 'center';
+ctx.fillText(emojis[index % emojis.length], 128, 145);
+ctx.fillStyle = '#800f2f';
+ctx.font = 'bold 17px sans-serif';
+ctx.fillText(PINK MEMORY #${index + 1}, 128, 288);
+return new THREE.CanvasTexture(canvas);
+}
+function initPhotos() {
+const geo = new THREE.PlaneGeometry(2.3, 2.9);
+for (let i = 0; i < CONFIG.photoCount; i++) {
+// 使用偏柔和的材质颜色防止 Bloom 过曝，确保照片清晰可见
+const mat = new THREE.MeshBasicMaterial({
+map: createPinkPolaroidTexture(i),
+color: 0xd8c2c9,
+side: THREE.DoubleSide
+});
+const mesh = new THREE.Mesh(geo, mat);
+const ratio = (i + 0.5) / CONFIG.photoCount;
+const y = ratio * (CONFIG.treeHeight - 5) - (CONFIG.treeHeight - 5) / 2;
+const r = (1 - ratio) * CONFIG.treeRadius + 1.4;
+const angle = ratio * Math.PI * 10;
+mesh.userData = {
+treePos: new THREE.Vector3(Math.cos(angle) * r, y, Math.sin(angle) * r),
+nebulaPos: new THREE.Vector3(
+(Math.random() - 0.5) * 44,
+(Math.random() - 0.5) * 30,
+(Math.random() - 0.5) * 44
+)
+};
+mesh.position.copy(mesh.userData.treePos);
+photoGroup.add(mesh);
+photoMeshes.push(mesh);
+}
+}
+initPhotos();
+// 处理用户自定义上传照片
+document.getElementById('photo-upload').addEventListener('change', (e) => {
+const files = Array.from(e.target.files);
+if (!files.length) return;
+files.forEach((file, idx) => {
+const reader = new FileReader();
+reader.onload = (event) => {
+const img = new Image();
+img.onload = () => {
+const canvas = document.createElement('canvas');
+canvas.width = 512;
+canvas.height = 640;
+const ctx = canvas.getContext('2d');
+ctx.fillStyle = '#ffe5ec';
+ctx.fillRect(0, 0, 512, 640);
+const targetW = 464, targetH = 480;
+const scale = Math.max(targetW / img.width, targetH / img.height);
+const w = img.width * scale;
+const h = img.height * scale;
+ctx.save();
+ctx.beginPath();
+ctx.rect(24, 24, targetW, targetH);
+ctx.clip();
+ctx.drawImage(img, 24 + (targetW - w) / 2, 24 + (targetH - h) / 2, w, h);
+ctx.restore();
+ctx.fillStyle = '#800f2f';
+ctx.font = 'bold 26px sans-serif';
+ctx.textAlign = 'center';
+ctx.fillText('PINK CHRISTMAS', 256, 580);
+const tex = new THREE.CanvasTexture(canvas);
+for (let i = idx; i < photoMeshes.length; i += files.length) {
+photoMeshes[i].material.map.dispose();
+photoMeshes[i].material.map = tex;
+photoMeshes[i].material.needsUpdate = true;
+}
+};
+img.src = event.target.result;
+};
+reader.readAsDataURL(file);
+});
+updateStatus(已导入 ${files.length} 张照片至粉色光云！);
+});
+/**
+• 
+	7. 交互状态与按键控制
+*/
+const statusEl = document.getElementById('gesture-status');
+function updateStatus(text) {
+statusEl.innerText = 状态：${text};
+}
+function setMode(newMode) {
+if (STATE.mode === newMode && newMode !== 'PHOTO') return;
+STATE.mode = newMode;
+if (newMode === 'TREE') {
+STATE.focusedPhotoIndex = -1;
+updateStatus('✊ 粉晶圣诞树形态');
+} else if (newMode === 'NEBULA') {
+STATE.focusedPhotoIndex = -1;
+updateStatus('🖐️ 樱花星云散开形态');
+} else if (newMode === 'PHOTO') {
+STATE.focusedPhotoIndex = Math.floor(Math.random() * photoMeshes.length);
+updateStatus(👌 聚焦查看照片 #${STATE.focusedPhotoIndex + 1});
+}
+}
+window.addEventListener('keydown', (e) => {
+if (e.key === '1') setMode('TREE');
+else if (e.key === '2') setMode('NEBULA');
+else if (e.code === 'Space') {
+e.preventDefault();
+setMode('PHOTO');
+} else if (e.key.toLowerCase() === 'r') {
+STATE.autoRotate = !STATE.autoRotate;
+} else if (e.key.toLowerCase() === 'b') {
+STATE.highBloom = !STATE.highBloom;
+bloomPass.strength = STATE.highBloom ? 1.45 : 0.65;
+updateStatus(STATE.highBloom ? '✨ 电影强光晕模式' : '🌙 柔和夜色模式');
+}
+});
+/**
+• 
+	8. MediaPipe Hands 手势识别
+*/
+const videoElement = document.getElementById('input-video');
+const canvasElement = document.getElementById('output-canvas');
+const canvasCtx = canvasElement.getContext('2d');
+let lastGestureTime = 0;
+function detectGesture(landmarks) {
+const now = Date.now();
+const wrist = landmarks[0];
+const tips =;
+let avgDist = 0;
+tips.forEach(idx => {
+avgDist += Math.hypot(landmarks[idx].x - wrist.x, landmarks[idx].y - wrist.y);
+});
+avgDist /= tips.length;
+const pinchDist = Math.hypot(
+landmarks[4].x - landmarks[8].x,
+landmarks[4].y - landmarks[8].y
+);
+const palmX = 1 - landmarks[9].x;
+const palmY = landmarks[9].y;
+STATE.targetRotationY = (palmX - 0.5) * Math.PI * 2.5;
+STATE.targetRotationX = (palmY - 0.5) * 0.7;
+if (now - lastGestureTime > 600) {
+if (pinchDist < 0.045 && avgDist > 0.22) {
+setMode('PHOTO');
+lastGestureTime = now;
+} else if (avgDist < 0.21) {
+setMode('TREE');
+lastGestureTime = now;
+} else if (avgDist > 0.36) {
+setMode('NEBULA');
+lastGestureTime = now;
+}
+}
+}
+const hands = new Hands({
+locateFile: (file) => https://jsdelivr.net{file}
+});
+hands.setOptions({
+maxNumHands: 1,
+modelComplexity: 1,
+minDetectionConfidence: 0.65,
+minTrackingConfidence: 0.65
+});
+hands.onResults((results) => {
+canvasCtx.save();
+canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+canvasCtx.drawImage(results.image, 0, 0, canvasElement.width, canvasElement.height);
+if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+const landmarks = results.multiHandLandmarks[0];
+drawConnectors(canvasCtx, landmarks, HAND_CONNECTIONS, { color: '#ff8fa3', lineWidth: 2 });
+drawLandmarks(canvasCtx, landmarks, { color: '#ffe5ec', lineWidth: 1, radius: 3 });
+detectGesture(landmarks);
+}
+canvasCtx.restore();
+});
+const cameraUtils = new Camera(videoElement, {
+onFrame: async () => {
+if (STATE.cameraEnabled) await hands.send({ image: videoElement });
+},
+width: 320,
+height: 240
+});
+cameraUtils.start()
+.then(() => {
+document.getElementById('loading-overlay').style.opacity = '0';
+setTimeout(() => document.getElementById('loading-overlay').remove(), 600);
+updateStatus('摄像头已就绪，伸出手掌控制光影');
+})
+.catch(() => {
+document.getElementById('loading-overlay').remove();
+document.getElementById('camera-wrapper').style.display = 'none';
+updateStatus('键鼠模式：按 [1/2/Space/B] 交互');
+});
+document.getElementById('toggle-cam-btn').addEventListener('click', (e) => {
+STATE.cameraEnabled = !STATE.cameraEnabled;
+e.target.innerText = STATE.cameraEnabled ? '关闭摄像头' : '开启摄像头';
+document.getElementById('camera-wrapper').style.opacity = STATE.cameraEnabled ? '1' : '0.2';
+});
+/**
+• 
+	9. 主渲染循环（使用 Composer 渲染电影泛光）
+*/
+const clock = new THREE.Clock();
+const tempVec = new THREE.Vector3();
+function animate() {
+requestAnimationFrame(animate);
+const elapsed = clock.getElapsedTime();
+// 1. 粒子形态插值 + 呼吸闪烁感
+const posAttr = particleGeo.attributes.position;
+const targetArray = STATE.mode === 'TREE' ? treePositions : nebulaPositions;
+for (let i = 0; i < CONFIG.particleCount * 3; i++) {
+posAttr.array[i] += (targetArray[i] - posAttr.array[i]) * CONFIG.morphSpeed;
+}
+posAttr.needsUpdate = true;
+particleMat.size = 0.72 + Math.sin(elapsed * 3) * 0.08;
+// 2. 背景樱花光尘缓慢飘落
+const snowArr = snowGeo.attributes.position.array;
+for (let i = 1; i < snowArr.length; i += 3) {
+snowArr[i] -= 0.04;
+if (snowArr[i] < -30) snowArr[i] = 30;
+}
+snowGeo.attributes.position.needsUpdate = true;
+snowSystem.rotation.y = elapsed * 0.05;
+// 3. 树顶超级光晕星动态效果
+starCore.rotation.y = elapsed * 1.8;
+haloRing.rotation.x = Math.sin(elapsed) * 0.5;
+haloRing.rotation.y = elapsed * 1.2;
+const pulse = 1 + Math.sin(elapsed * 4) * 0.15;
+flareSprite.scale.set(14 * pulse, 14 * pulse, 1);
+const targetStarScale = STATE.mode === 'TREE' ? 1 : 0.01;
+starGroup.scale.lerp(new THREE.Vector3(targetStarScale, targetStarScale, targetStarScale), 0.1);
+// 4. 照片云更新
+photoMeshes.forEach((mesh, idx) => {
+if (STATE.mode === 'PHOTO' && idx === STATE.focusedPhotoIndex) {
+tempVec.set(0, 0, -11).applyMatrix4(camera.matrixWorld);
+treeGroup.worldToLocal(tempVec);
+mesh.position.lerp(tempVec, 0.1);
+mesh.lookAt(camera.position);
+mesh.scale.lerp(new THREE.Vector3(2.2, 2.2, 2.2), 0.1);
+} else {
+const targetPos = STATE.mode === 'TREE' ? mesh.userData.treePos : mesh.userData.nebulaPos;
+mesh.position.lerp(targetPos, 0.06);
+mesh.scale.lerp(new THREE.Vector3(1, 1, 1), 0.1);
+if (STATE.mode === 'TREE') {
+mesh.lookAt(mesh.position.x * 2, mesh.position.y, mesh.position.z * 2);
+mesh.position.y += Math.sin(elapsed * 2 + idx) * 0.008;
+} else {
+mesh.lookAt(camera.position);
+}
+}
+});
+// 5. 整体旋转
+if (STATE.mode !== 'PHOTO') {
+if (STATE.autoRotate) STATE.targetRotationY += 0.0035;
+treeGroup.rotation.y += (STATE.targetRotationY - treeGroup.rotation.y) * 0.08;
+treeGroup.rotation.x += (STATE.targetRotationX - treeGroup.rotation.x) * 0.08;
+}
+controls.update();
+// 使用后期合成器渲染泛光，替代基础 renderer.render
+composer.render();
+}
+animate();
+window.addEventListener('resize', () => {
+camera.aspect = window.innerWidth / window.innerHeight;
+camera.updateProjectionMatrix();
+renderer.setSize(window.innerWidth, window.innerHeight);
+composer.setSize(window.innerWidth, window.innerHeight);
+});
